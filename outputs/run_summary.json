@@ -1,0 +1,23 @@
+{
+  "dataset": "FD001",
+  "started_at": "2026-12-01T09:11:00.691573+00:00",
+  "finished_at": "2026-12-01T09:11:18.864422+00:00",
+  "raw_rows": {
+    "train": 20631,
+    "test": 13096
+  },
+  "dq_checks": {
+    "total": 12,
+    "passed": 12,
+    "warning_failed": 0
+  },
+  "warehouse_rows": {
+    "dim_engine": 200,
+    "dim_sensor": 21,
+    "fact_telemetry": 33727,
+    "fact_cycle_features": 33727,
+    "mart_rul_training": 20631,
+    "mart_engine_health": 200,
+    "dq_results": 12
+  }
+}
