@@ -1,0 +1,96 @@
+# Seluruh sistem dalam satu perintah: docker compose up
+#
+# Layanan:
+#   warehouse  PostgreSQL 16, data warehouse tujuan pipeline (port 5432)
+#   airflow-init  menyiapkan database dan user admin Airflow (sekali jalan)
+#   airflow-webserver  UI Airflow di http://localhost:8080 (admin / admin)
+#   airflow-scheduler  menjalankan DAG cmapss_pipeline sesuai jadwal
+#   pipeline   image Python project ini, untuk jalan sekali tembak:
+#              docker compose run --rm pipeline
+#
+# Data mentah dibaca dari ./data/raw (di-mount read-only), hasil bronze dan
+# silver ditulis ke volume project ./data.
+
+services:
+  warehouse:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: cmapss_wh
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - warehouse_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cmapss_wh"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  airflow-init:
+    image: apache/airflow:2.10.5
+    depends_on:
+      warehouse:
+        condition: service_healthy
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://postgres:postgres@warehouse:5432/cmapss_wh
+    entrypoint: /bin/bash
+    command: >
+      -c "airflow db migrate &&
+          airflow users create --username admin --password admin
+          --firstname Data --lastname Engineering
+          --role Admin --email admin@example.com || true"
+
+  airflow-webserver:
+    image: apache/airflow:2.10.5
+    depends_on:
+      - airflow-init
+    environment: &airflow_env
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://postgres:postgres@warehouse:5432/cmapss_wh
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      PGHOST: warehouse
+      PGPORT: "5432"
+      PGDATABASE: cmapss_wh
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PYTHONPATH: /opt/project
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/project/src
+      - ./sql:/opt/project/sql
+      - ./data:/opt/project/data
+    ports:
+      - "8080:8080"
+    command: webserver
+
+  airflow-scheduler:
+    image: apache/airflow:2.10.5
+    depends_on:
+      - airflow-init
+    environment: *airflow_env
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/project/src
+      - ./sql:/opt/project/sql
+      - ./data:/opt/project/data
+    command: scheduler
+
+  pipeline:
+    build: .
+    depends_on:
+      warehouse:
+        condition: service_healthy
+    environment:
+      PGHOST: warehouse
+      PGPORT: "5432"
+      PGDATABASE: cmapss_wh
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    volumes:
+      - ./data:/workspace/data
+      - ./outputs:/workspace/outputs
+    command: python -m src.run_pipeline
+
+volumes:
+  warehouse_data:
